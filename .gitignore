@@ -1,0 +1,71 @@
+# ==========================================
+# Gradle & Результаты сборки
+# ==========================================
+.gradle/
+build/
+*/.gradle/
+*/build/
+common/build/
+fabric/build/
+neoforge/build/
+*.hprof
+
+# ==========================================
+# Файлы среды разработки (IntelliJ IDEA, Eclipse)
+# ==========================================
+.idea/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+.vscode/
+
+# ==========================================
+# Папки запуска игры (Миры, Логи, Сохранения, Кэш)
+# ==========================================
+run/
+*/run/
+common/run/
+fabric/run/
+neoforge/run/
+neoforge/run-ga-chunkgen/
+run-ga-chunkgen/
+**/saves/
+**/crash-reports/
+**/logs/
+**/usercache.json
+**/options.txt
+**/usernamecache.json
+
+# ==========================================
+# Нативные библиотеки и компиляция C/C++
+# ==========================================
+common/natives/dfc/build/
+common/src/main/resources/natives/*.dll
+common/src/main/resources/natives/*.so
+common/src/main/resources/natives/*.dylib
+*.dll
+*.so
+*.dylib
+
+# ==========================================
+# Временные утилиты, Логи и отчеты Repomix
+# ==========================================
+*.log
+*.gz
+.architectury-transformer/
+.densitycompiler/
+benchmark*
+/benchmark*
+repomix-output.xml
+repomix-output.txt
+TASK.md
+
+# ==========================================
+# Системный мусор Операционных Систем
+# ==========================================
+.DS_Store
+Thumbs.db
+desktop.ini

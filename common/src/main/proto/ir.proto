@@ -1,0 +1,142 @@
+syntax = "proto3";
+package gpu_ir;
+
+enum DataType {
+  FLOAT = 0;
+  INT = 1;
+  FLOAT_PTR = 2;
+  INT_PTR = 3;
+}
+
+message Variable {
+  string name = 1;
+  DataType type = 2;
+}
+
+enum OpType {
+  ADD = 0;
+  SUB = 1;
+  MUL = 2;
+  DIV = 3;
+  GT = 4;
+  LT = 5;
+  GE = 6;
+  LE = 7;
+  EQ = 8;
+  NEQ = 9;
+  MOD = 10;
+  BIT_AND = 11;
+  BIT_OR = 12;
+  BIT_XOR = 13;
+  SHL = 14;
+  SHR = 15;
+  LOGICAL_AND = 16;
+  LOGICAL_OR = 17;
+}
+
+message BinaryOp {
+  OpType op = 1;
+  Expression left = 2;
+  Expression right = 3;
+}
+
+message UnaryOp {
+  string operator = 1;
+  Expression operand = 2;
+}
+
+message ArrayAccess {
+  string array_name = 1;
+  Expression index = 2;
+}
+
+
+message IntrinsicCall {
+  string name = 1;
+  repeated Expression arguments = 2;
+}
+
+message Expression {
+  oneof value {
+    float literal_float = 1;
+    int32 literal_int = 2;
+    string var_ref = 3;
+    BinaryOp binary_op = 4;
+    ArrayAccess array_access = 5;
+    IntrinsicCall intrinsic_call = 6;
+    UnaryOp unary_op = 7;
+  }
+}
+
+message VarDeclaration {
+  Variable var = 1;
+  Expression init_value = 2;
+}
+
+message Assignment {
+  oneof target {
+    string target_var = 1;
+    ArrayAccess target_array = 2;
+  }
+  Expression value = 3;
+}
+
+message ForLoop {
+  string loop_var = 1;
+  Expression start = 2;
+  Expression end = 3;
+  Statement body = 4;
+}
+
+message WhileLoop {
+  Expression condition = 1;
+  Statement body = 2;
+}
+
+message DoWhileLoop {
+  Statement body = 1;
+  Expression condition = 2;
+}
+
+message IfStatement {
+  Expression condition = 1;
+  Statement then_branch = 2;
+  Statement else_branch = 3;
+}
+
+message ReturnStmt {
+  Expression value = 1;
+  bool has_value = 2;
+}
+
+message BreakStmt {}
+message ContinueStmt {}
+
+message Block {
+  repeated Statement statements = 1;
+}
+
+message Statement {
+  oneof stmt {
+    VarDeclaration decl = 1;
+    Assignment assign = 2;
+    ForLoop for_loop = 3;
+    Block block = 4;
+    IfStatement if_stmt = 5;
+    WhileLoop while_loop = 6;
+    DoWhileLoop do_while_loop = 7;
+    ReturnStmt return_stmt = 8;
+    BreakStmt break_stmt = 9;
+    ContinueStmt continue_stmt = 10;
+  }
+}
+
+message Kernel {
+  string name = 1;
+  repeated Variable args = 2;
+  Statement body = 3;
+}
+
+message Program {
+  repeated Kernel kernels = 1;
+}

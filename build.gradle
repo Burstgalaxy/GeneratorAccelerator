@@ -1,0 +1,374 @@
+plugins {
+    id 'dev.architectury.loom' version '1.13-SNAPSHOT' apply false
+    id 'architectury-plugin' version '3.4-SNAPSHOT'
+    id 'com.github.johnrengelman.shadow' version '8.1.1' apply false
+    id 'com.google.protobuf' version '0.9.4' apply false
+}
+
+def configureBenchmarkServerPropertiesIn = { File runDir, String seedValue ->
+    if (seedValue == null || seedValue.isBlank()) {
+        return
+    }
+    runDir.mkdirs()
+    def propsFile = new File(runDir, "server.properties")
+    def lines = propsFile.exists() ? propsFile.readLines("ISO-8859-1") : []
+    def updated = false
+    for (int i = 0; i < lines.size(); i++) {
+        if (lines[i].startsWith("level-seed=")) {
+            lines[i] = "level-seed=${seedValue}"
+            updated = true
+            break
+        }
+    }
+    if (!updated) {
+        lines.add("level-seed=${seedValue}")
+    }
+    propsFile.setText(lines.join(System.lineSeparator()) + System.lineSeparator(), "ISO-8859-1")
+}
+
+def configureBenchmarkServerProperties = { String seedValue ->
+    configureBenchmarkServerPropertiesIn(file("neoforge/run"), seedValue)
+}
+
+architectury {
+    minecraft = project.minecraft_version
+}
+
+allprojects {
+    group = rootProject.maven_group
+    version = rootProject.mod_version
+    repositories {
+        mavenCentral()
+        maven { url = "https://maven.bawnorton.com/releases" }
+        maven { url = "https://maven.enjarai.dev/mirrors" }
+        maven {
+            name = 'NeoForged'
+            url = 'https://maven.neoforged.net/releases'
+        }
+        maven { url = "https://maven.createmod.net" }
+        maven { url = "https://maven.ithundxr.dev/snapshots" }
+        maven { url = "https://maven.blamejared.com" }
+        maven { url = "https://harleyoconnor.com/maven" }
+        maven { url = "https://maven.theillusivec4.top/" }
+        maven { url = "https://maven.squiddev.cc" }
+        maven { url = "https://www.cursemaven.com" }
+        maven { url = "https://api.modrinth.com/maven" }
+        maven { url = "https://maven.ftb.dev/releases" }
+        maven { url = "https://maven.architectury.dev" }
+        maven { url = "https://raw.githubusercontent.com/Fuzss/modresources/main/maven" }
+        maven { url = "https://jitpack.io" }
+        maven { url = "https://maven.su5ed.dev/releases" }
+        maven {
+            url = "https://jm.gserv.me/repository/maven-public"
+            content {
+                includeGroup "info.journeymap"
+                includeGroup "mysticdrew"
+            }
+        }
+        maven {
+            name "latviandevReleases"
+            url "https://maven.latvian.dev/releases"
+        }
+        maven {
+            name "kTT MavenReleases"
+            url "https://maven.kessokuteatime.work/releases"
+        }
+        maven {
+            name 'luck-repo'
+            url 'https://repo.lucko.me/'
+            content {
+                includeModule 'me.lucko', 'spark-api'
+            }
+        }
+    }
+}
+
+subprojects {
+    apply plugin: 'dev.architectury.loom'
+    apply plugin: 'architectury-plugin'
+    apply plugin: 'maven-publish'
+    apply plugin: 'com.google.protobuf'
+
+    protobuf {
+        protoc {
+            artifact = "com.google.protobuf:protoc:3.25.1"
+        }
+        generateProtoTasks {
+            all().each { task ->
+                task.builtins {
+                    java {}
+                }
+            }
+        }
+    }
+
+    def dfcNativeMissingMarker = rootProject.layout.buildDirectory.file("dfcNative/status/no-natives.marker").get().asFile
+    def dfcArchiveFileName = { AbstractArchiveTask archiveTask ->
+        def classifier = archiveTask.archiveClassifier.orNull
+        def classifierSuffix = classifier ? "-${classifier}" : ""
+        def nativeSuffix = dfcNativeMissingMarker.isFile() && classifier != "sources" ? "-nn" : ""
+        return "[${project.version}] ${rootProject.archives_name}-${project.name}${classifierSuffix}${nativeSuffix}.${archiveTask.archiveExtension.get()}"
+    }
+
+    base {
+        archivesName = "$rootProject.archives_name-$project.name"
+    }
+
+    loom {
+        accessWidenerPath = file("../common/src/main/resources/btsengineconcurrent.accesswidener")
+    }
+
+    tasks.withType(AbstractArchiveTask).configureEach { archiveTask ->
+        archiveFileName.set(provider { dfcArchiveFileName(archiveTask) })
+        doFirst {
+            archiveFileName.set(dfcArchiveFileName(archiveTask))
+        }
+    }
+
+    dependencies {
+        minecraft "net.minecraft:minecraft:$rootProject.minecraft_version"
+        mappings loom.officialMojangMappings()
+        testImplementation platform('org.junit:junit-bom:5.10.0')
+        testImplementation 'org.junit.jupiter:junit-jupiter'
+        testImplementation 'org.mockito:mockito-core:5.11.0'
+        implementation 'com.github.javaparser:javaparser-core:3.26.2'
+        implementation 'com.google.protobuf:protobuf-java:3.25.1'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+
+    java {
+        withSourcesJar()
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        it.options.release = 21
+    }
+
+    publishing {
+        publications {
+            mavenJava(MavenPublication) {
+                artifactId = base.archivesName.get()
+                from components.java
+            }
+        }
+    }
+
+    
+    tasks.matching { it.name.startsWith("extractIncludeProto") }.configureEach {
+        dependsOn(tasks.matching { it.name == "extractC2meJars" })
+    }
+}
+
+tasks.register("runBenchmarks") {
+    group = "benchmark"
+    description = "Runs Vanilla and Moonrise benchmarks 2 times each sequentially."
+    doLast {
+        def isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows()
+        def gradleCmd = isWindows ? "gradlew.bat" : "./gradlew"
+        def currentJavaHome = System.getProperty("java.home")
+        def runTest = { String name, String extraArgs, int count ->
+            println "======================================="
+            println "  START TESTING: $name"
+            println "======================================="
+            for (int i = 1; i <= count; i++) {
+                println "\n---> [$name] Прогон $i из $count <---"
+                exec {
+                    environment "JAVA_HOME", currentJavaHome
+                    def fullCommand = "$gradleCmd :neoforge:runServer $extraArgs --no-daemon"
+                    if (isWindows) {
+                        commandLine 'cmd', '/c', fullCommand
+                    } else {
+                        commandLine 'bash', '-c', fullCommand
+                    }
+                }
+                sleep(2000)
+            }
+        }
+        runTest("Moonrise", "-PwithMoonrise", 4)
+        println "\nBenchmarks end!"
+    }
+}
+
+tasks.register("runFeatureVmBenchmarks") {
+    group = "benchmark"
+    description = "Runs raw vanilla-ish vs FeatureVM-only server benchmarks."
+    doLast {
+        def isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows()
+        def gradleCmd = isWindows ? "gradlew.bat" : "./gradlew"
+        def currentJavaHome = System.getProperty("java.home")
+        def runs = (findProperty("benchRuns") ?: "3") as int
+        def benchWorldSeed = (findProperty("benchWorldSeed") ?: "918273645546372819").toString()
+        def runTest = { String name, String jvmArgs ->
+            println "======================================="
+            println "  START FEATURE VM TEST: $name"
+            println "  JVM ARGS: $jvmArgs"
+            println "  WORLD SEED: $benchWorldSeed"
+            println "======================================="
+            for (int i = 1; i <= runs; i++) {
+                println "\n---> [$name] run $i of $runs <---"
+                configureBenchmarkServerProperties(benchWorldSeed)
+                exec {
+                    environment "JAVA_HOME", currentJavaHome
+                    commandLine gradleCmd, ":neoforge:runServer", "-PgaJvmArgs=$jvmArgs", "--no-daemon"
+                }
+                sleep(2000)
+            }
+        }
+        runTest("Vanilla-ish GA disabled", "-Dga.benchmark.disableAllPatches=true")
+        runTest("FeatureVM only", "-Dga.benchmark.featuresOnly=true -Dga.benchmark.featureVmOnly=true -Dga.benchmark.featureVm=true")
+        runTest("FeatureVM only with metrics", "-Dga.benchmark.featuresOnly=true -Dga.benchmark.featureVmOnly=true -Dga.benchmark.featureVm=true -Dga.featureVm.metrics=true")
+        println "\nFeatureVM benchmarks end!"
+    }
+}
+
+tasks.register("runDecorationPipelineBenchmarks") {
+    group = "benchmark"
+    description = "Runs raw vanilla-ish vs Java data-oriented decoration pipeline benchmarks."
+    doLast {
+        def isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows()
+        def gradleCmd = isWindows ? "gradlew.bat" : "./gradlew"
+        def currentJavaHome = System.getProperty("java.home")
+        def runs = (findProperty("benchRuns") ?: "3") as int
+        def watchdogArgs = "-Dga.benchmark.startupWatchdogSeconds=180 -Dga.benchmark.tickWatchdogSeconds=90"
+        def benchWorldSeed = (findProperty("benchWorldSeed") ?: "918273645546372819").toString()
+        def runTest = { String name, String jvmArgs ->
+            println "======================================="
+            println "  START DECORATION PIPELINE TEST: $name"
+            println "  JVM ARGS: $jvmArgs"
+            println "  WORLD SEED: $benchWorldSeed"
+            println "======================================="
+            for (int i = 1; i <= runs; i++) {
+                println "\n---> [$name] run $i of $runs <---"
+                configureBenchmarkServerProperties(benchWorldSeed)
+                exec {
+                    environment "JAVA_HOME", currentJavaHome
+                    commandLine gradleCmd, ":neoforge:runServer", "-PgaJvmArgs=$jvmArgs", "--no-daemon"
+                }
+                sleep(2000)
+            }
+        }
+        runTest("Vanilla-ish GA disabled", "-Dga.benchmark.disableAllPatches=true $watchdogArgs")
+        runTest("Decoration pipeline with metrics", "-Dga.benchmark.featuresOnly=true -Dga.decorationPipeline.metrics=true -Dga.config.enableFlatBlockStructurePatch=true $watchdogArgs")
+        println "\nDecoration pipeline benchmarks end!"
+    }
+}
+
+tasks.register("runDecorationPipelineQuickBenchmarks") {
+    group = "benchmark"
+    description = "Runs a short no-Spark baseline vs Java decoration pipeline comparison."
+    doLast {
+        def isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows()
+        def gradleCmd = isWindows ? "gradlew.bat" : "./gradlew"
+        def currentJavaHome = System.getProperty("java.home")
+        def runs = (findProperty("benchRuns") ?: "1") as int
+        def quickStartTick = findProperty("quickStartTick") ?: "20"
+        def quickStopTick = findProperty("quickStopTick") ?: "260"
+        def quickHaltTick = findProperty("quickHaltTick") ?: "320"
+        def quickTicksBetweenBatches = findProperty("quickTicksBetweenBatches") ?: "10"
+        def quickRenderDistance = findProperty("quickRenderDistance") ?: "8"
+        def quickResetWorld = findProperty("quickResetWorld") ?: "true"
+        def quickStartupWatchdogSeconds = findProperty("quickStartupWatchdogSeconds") ?: "90"
+        def quickTickWatchdogSeconds = findProperty("quickTickWatchdogSeconds") ?: "30"
+        def quickMaxBatches = findProperty("quickMaxBatches")
+        def quickWorldSeed = (findProperty("quickWorldSeed") ?: "918273645546372819").toString()
+        def quickMode = (findProperty("quickMode") ?: "both").toString()
+        def quickPipelineMetrics = (findProperty("quickPipelineMetrics") ?: "false").toString().toBoolean()
+        def quickPipelineFlatBlocks = (findProperty("quickPipelineFlatBlocks") ?: "true").toString().toBoolean()
+        def quickArgs = "-Dga.benchmark.useSpark=false " +
+                "-Dga.benchmark.startTick=$quickStartTick " +
+                "-Dga.benchmark.stopTick=$quickStopTick " +
+                "-Dga.benchmark.haltTick=$quickHaltTick " +
+                "-Dga.benchmark.ticksBetweenBatches=$quickTicksBetweenBatches " +
+                "-Dga.benchmark.renderDistance=$quickRenderDistance " +
+                "-Dga.benchmark.resetWorld=$quickResetWorld " +
+                "-Dga.benchmark.startupWatchdogSeconds=$quickStartupWatchdogSeconds " +
+                "-Dga.benchmark.tickWatchdogSeconds=$quickTickWatchdogSeconds"
+        if (quickMaxBatches != null) {
+            quickArgs += " -Dga.benchmark.maxBatches=$quickMaxBatches"
+        }
+        def runTest = { String name, String jvmArgs ->
+            println "======================================="
+            println "  START QUICK DECORATION TEST: $name"
+            println "  JVM ARGS: $jvmArgs"
+            println "  WORLD SEED: $quickWorldSeed"
+            println "======================================="
+            for (int i = 1; i <= runs; i++) {
+                println "\n---> [$name] run $i of $runs <---"
+                def sparkConfigDir = file("neoforge/run/config/spark")
+                sparkConfigDir.mkdirs()
+                file("neoforge/run/config/spark/config.json").text = '{"backgroundProfiler":false}\n'
+                configureBenchmarkServerProperties(quickWorldSeed)
+                exec {
+                    environment "JAVA_HOME", currentJavaHome
+                    commandLine gradleCmd, ":neoforge:runServer", "-PgaJvmArgs=$jvmArgs", "--no-daemon"
+                }
+                sleep(1000)
+            }
+        }
+        if (quickMode == "both" || quickMode == "baseline") {
+            runTest("Quick baseline GA disabled", "-Dga.benchmark.disableAllPatches=true $quickArgs")
+        }
+        if (quickMode == "both" || quickMode == "pipeline") {
+            def metricsArg = quickPipelineMetrics ? "-Dga.decorationPipeline.metrics=true " : ""
+            def flatBlocksArg = quickPipelineFlatBlocks ? "-Dga.config.enableFlatBlockStructurePatch=true " : ""
+            runTest("Quick decoration pipeline", "-Dga.benchmark.featuresOnly=true ${metricsArg}${flatBlocksArg}$quickArgs")
+        }
+        println "\nQuick decoration pipeline benchmarks end!"
+    }
+}
+
+tasks.register("runGAChunkgenBenchmark") {
+    group = "benchmark"
+    description = "Runs a short GA-only real in-game chunk generation benchmark without Mockito."
+    doLast {
+        def isWindows = org.gradle.internal.os.OperatingSystem.current().isWindows()
+        def gradleCmd = isWindows ? "gradlew.bat" : "./gradlew"
+        def currentJavaHome = System.getProperty("java.home")
+        def runs = (findProperty("benchRuns") ?: "1") as int
+        def benchStartTick = findProperty("chunkgenStartTick") ?: "20"
+        def benchStopTick = findProperty("chunkgenStopTick") ?: "260"
+        def benchHaltTick = findProperty("chunkgenHaltTick") ?: "320"
+        def benchTicksBetweenBatches = findProperty("chunkgenTicksBetweenBatches") ?: "10"
+        def benchRenderDistance = findProperty("chunkgenRenderDistance") ?: "8"
+        def benchMaxBatches = findProperty("chunkgenMaxBatches")
+        def benchResetWorld = findProperty("chunkgenResetWorld") ?: "true"
+        def benchWorldSeed = (findProperty("chunkgenWorldSeed") ?: "918273645546372819").toString()
+        def benchRunDirPath = findProperty("chunkgenRunDir") ?: "run-ga-chunkgen"
+        def benchRunDir = file("neoforge/${benchRunDirPath}")
+        def startupWatchdogSeconds = findProperty("chunkgenStartupWatchdogSeconds") ?: "120"
+        def tickWatchdogSeconds = findProperty("chunkgenTickWatchdogSeconds") ?: "45"
+        def chunkgenArgs = "-Dga.benchmark.useSpark=false " +
+                "-Dga.benchmark.directChunkLoad=true " +
+                "-Dga.benchmark.startTick=$benchStartTick " +
+                "-Dga.benchmark.stopTick=$benchStopTick " +
+                "-Dga.benchmark.haltTick=$benchHaltTick " +
+                "-Dga.benchmark.ticksBetweenBatches=$benchTicksBetweenBatches " +
+                "-Dga.benchmark.renderDistance=$benchRenderDistance " +
+                "-Dga.benchmark.resetWorld=$benchResetWorld " +
+                "-Dga.benchmark.startupWatchdogSeconds=$startupWatchdogSeconds " +
+                "-Dga.benchmark.tickWatchdogSeconds=$tickWatchdogSeconds"
+        if (benchMaxBatches != null) {
+            chunkgenArgs += " -Dga.benchmark.maxBatches=$benchMaxBatches"
+        }
+        for (int i = 1; i <= runs; i++) {
+            println "======================================="
+            println "  START GA CHUNKGEN BENCHMARK: run $i of $runs"
+            println "  JVM ARGS: $chunkgenArgs"
+            println "  WORLD SEED: $benchWorldSeed"
+            println "  RUN DIR: $benchRunDir"
+            println "======================================="
+            def sparkConfigDir = new File(benchRunDir, "config/spark")
+            sparkConfigDir.mkdirs()
+            new File(sparkConfigDir, "config.json").text = '{"backgroundProfiler":false}\n'
+            configureBenchmarkServerPropertiesIn(benchRunDir, benchWorldSeed)
+            exec {
+                environment "JAVA_HOME", currentJavaHome
+                commandLine gradleCmd, ":neoforge:runServer", "-PgaJvmArgs=$chunkgenArgs", "-PgaRunDir=${benchRunDirPath}", "-PwithoutSpark", "--no-daemon"
+            }
+            sleep(1000)
+        }
+        println "\nGA chunkgen benchmark end!"
+    }
+}

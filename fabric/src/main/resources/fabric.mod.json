@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "generator_accelerator",
+  "version": "${version}",
+  "name": "Generator Accelerator",
+  "description": "",
+  "authors": [
+    "Sixik"
+  ],
+  "contact": {
+    "homepage": ""
+  },
+  "license": "Polyform Shield 1.0.0",
+  "icon": "assets/generator_accelerator/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.sixik.generator_accelerator.fabric.GeneratorAcceleratorFabric"
+    ]
+  },
+  "accessWidener": "btsengineconcurrent.accesswidener",
+  "mixins": [
+    "generator_accelerator.mixins.json",
+    "generator_accelerator_density_compiler.mixins.json",
+    "generator_accelerator_benchmark.mixins.json",
+    "generator_accelerator_biome.mixins.json",
+    "generator_accelerator_blender.mixins.json",
+    "generator_accelerator_noise.mixins.json",
+    "generator_accelerator_aquifer.mixins.json",
+    "generator_accelerator_features.mixins.json",
+    "generator_accelerator_flat_block_structure.mixins.json",
+    "generator_accelerator_heightmap.mixins.json",
+    "generator_accelerator_beardifier.mixins.json",
+    "generator_accelerator_paletted_container.mixins.json",
+    "generator_accelerator_surface.mixins.json",
+    "generator_accelerator_structures.mixins.json",
+    "generator_accelerator_modernfix.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21"
+  },
+  "suggests": {
+    "another-mod": "*"
+  }
+}
